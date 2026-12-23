@@ -19,6 +19,7 @@ import {
 	contextsAt,
 	control,
 	controlsIn,
+	enterPane,
 	enterTree,
 	field,
 	focusControl,
@@ -34,6 +35,7 @@ import {
 	isTerminal,
 	isTyping,
 	type Mode,
+	markPart,
 	modeAt,
 	onField,
 	openRequests,
@@ -141,6 +143,8 @@ export function startVim({ menu, config }: VimHost): () => void {
 	let left: HTMLElement | null = null;
 	/** Whether Space went down on a choice: its release would press that again. */
 	let spaced = false;
+	/** What the keyboard was put on last, for a command to say where it went. */
+	let landed: HTMLElement | undefined;
 	/** Whether a pointer is down: what it is selecting is its own until it is let go. */
 	let pointing = false;
 
@@ -174,8 +178,14 @@ export function startVim({ menu, config }: VimHost): () => void {
 		const mode = modeAt(at, cursor.selecting !== undefined);
 		setState({ mode });
 		if (pointing) return;
-		if ((mode === "normal" || mode === "visual") && !inRail(at) && choices() === null) cursor.show();
-		else cursor.hide();
+		if ((mode === "normal" || mode === "visual") && !inRail(at) && choices() === null) {
+			cursor.show();
+			markPart(cursor.element());
+		} else {
+			cursor.hide();
+			// Typing in a part is still being in it; with the keyboard elsewhere, nothing is.
+			if (!isTyping(at) || at?.closest("[data-vim-part]") == null) markPart(null);
+		}
 	};
 
 	/** Runs the first of Pi's commands `ids` that is handled where the keyboard is; `false`: none is. */
@@ -187,7 +197,11 @@ export function startVim({ menu, config }: VimHost): () => void {
 			const found = handled.find(({ command }) => command === id);
 			if (found === undefined) continue;
 			const args = arg === undefined ? undefined : Number(arg);
+			// A command that puts the keyboard on something in the text (a review's next finding) takes the cursor there.
+			landed = undefined;
 			runCommand(found.command, () => found.handler.run(args), menu());
+			const region = textRegion();
+			if (landed !== undefined && region?.contains(landed) && !isTyping(landed)) cursor.placeAt(landed);
 			return true;
 		}
 		return false;
@@ -376,8 +390,12 @@ export function startVim({ menu, config }: VimHost): () => void {
 		if (text === "") return false;
 		cursor.cancel();
 		const root = pane();
-		const composer = [...composers].find(([element]) => root?.contains(element))?.[1];
-		if (composer === undefined) return false;
+		// From a pane without a message (a document, a review): into the only one on screen, the session's.
+		const here = [...composers].find(([element]) => root?.contains(element));
+		const found = here ?? (composers.size === 1 ? [...composers][0] : undefined);
+		if (found === undefined) return false;
+		if (here === undefined) enterPane(found[0]);
+		const composer = found[1];
 		stayNormalUntil = 0;
 		composer.focus();
 		const lines = text.split("\n").map((line) => `> ${line}`.trimEnd());
@@ -673,6 +691,7 @@ export function startVim({ menu, config }: VimHost): () => void {
 		() => {
 			endRun();
 			const at = focused();
+			landed = at instanceof HTMLElement ? at : undefined;
 			entered = heldBy(at);
 			const closed = overlaid && overlay() === undefined;
 			overlaid = overlay() !== undefined;

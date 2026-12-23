@@ -226,6 +226,13 @@ export class TextCursor {
 		this.#head = edgeChar(element, "forward") ?? this.#head;
 	}
 
+	/** Stands on the first text of `element`, wherever in it the cursor was. */
+	placeAt(element: HTMLElement): void {
+		this.#drawn = false;
+		this.#column = undefined;
+		this.#head = edgeChar(element, "forward") ?? this.#head;
+	}
+
 	/** Steps past `element`, to the text right after or before it; `false`: there is none. */
 	passBy(element: HTMLElement, way: Way): boolean {
 		const region = this.#region();

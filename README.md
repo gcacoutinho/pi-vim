@@ -137,6 +137,16 @@ you could no longer write that letter.
   (`engine.ts` says why), and finds panes and rows by Pi's own markup (`page.ts`). A weekly test against the newest Pi
   tells when it does.
 
+## For other plugins
+
+A pane whose text carries Pi's own `data-selectable` gets the cursor with nothing to do. To give it more:
+
+- Mark its parts (a section, a finding) with `data-vim-part`: `{` and `}` go between them, and the one the cursor is in
+  carries `data-vim-here`, for your style and for a command that acts on "this one".
+- A command of yours that focuses something in the text (`tabindex="-1"` will do) takes the cursor there.
+
+The pi-review plugin does all of it.
+
 ## Working on it
 
 ```sh

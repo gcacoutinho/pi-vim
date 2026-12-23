@@ -34,13 +34,18 @@ const AT = {
 	unusable: ":disabled, [data-disabled], [aria-disabled=true], [aria-hidden=true]",
 	/** Where Enter does nothing by itself, only Space. */
 	picked: '[role="radio"], [role="checkbox"], [role="switch"], [type="radio"], [type="checkbox"]',
-	message: "[data-row-key]",
+	/** What `{` and `}` go between: a conversation's messages, and what another plugin marks as its parts. */
+	message: "[data-row-key], [data-vim-part]",
 	block: "p, li, pre, h1, h2, h3, h4, h5, h6, tr, blockquote",
 	typing:
 		'input:not([type="button"], [type="checkbox"], [type="radio"], [type="submit"], [type="range"]), textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]',
 	pressable:
 		'a[href], button, [role="button"], [role="tab"], [role="menuitem"], [role="checkbox"], [role="switch"], [role="radio"], [role="option"], [role="combobox"], [contenteditable="true"], input, textarea, select, summary',
 } as const;
+
+/** Another plugin's parts (README.md, "For other plugins"), and the mark on the one the cursor is in. */
+const PART = "[data-vim-part]";
+const HERE = "data-vim-here";
 
 export const MESSAGE = AT.message;
 export const BLOCK = AT.block;
@@ -154,6 +159,14 @@ export function focusPane(): void {
 	// The field may have kept the keyboard, or taken it back: a terminal takes its pane's focus.
 	const now = focused();
 	if (now instanceof HTMLElement && ((now === at && now !== target) || isTyping(now))) now.blur();
+}
+
+/** Makes the pane around `element` the layout's, which hears of it only by a pointer's press on the pane. */
+export function enterPane(element: Element): void {
+	const init = { bubbles: true, composed: true, button: 0, isPrimary: true, pointerId: 1, pointerType: "mouse" };
+	const target = element.closest(AT.pane);
+	target?.dispatchEvent(new PointerEvent("pointerdown", { ...init, buttons: 1 }));
+	target?.dispatchEvent(new PointerEvent("pointerup", init));
 }
 
 /** Puts the keyboard in the pane's file tree; `false` where there is none, or it is there already. */
@@ -276,4 +289,11 @@ export function pressables(): readonly HTMLElement[] {
 		const top = document.elementFromPoint(x, y);
 		return top !== null && (element.contains(top) || top.contains(element));
 	});
+}
+
+/** Marks the part of another plugin's text that `element` is in, and no other; `null`: the cursor is nowhere. */
+export function markPart(element: Element | null): void {
+	const part = element?.closest(PART) ?? null;
+	for (const each of document.querySelectorAll(`[${HERE}]`)) if (each !== part) each.removeAttribute(HERE);
+	part?.toggleAttribute(HERE, true);
 }
