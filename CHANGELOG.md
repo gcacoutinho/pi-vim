@@ -9,6 +9,8 @@
 - `Esc` in a dialog's field leaves the field, and closes the dialog the next time.
 - `{` and `}` go between the parts another plugin marks in its text, and the cursor follows a command that focuses one
   (README, "For other plugins").
+- A plugin's pane can have its things selected whole with `j` and `k`, opened, folded and pressed, and bring its own keys
+  (README, "For other plugins").
 - `q` in a pane without a message quotes into the session's, where only one is on screen.
 - New contexts for your own keys: `request`, `field` and `menu`.
 

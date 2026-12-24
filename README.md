@@ -106,6 +106,7 @@ To start from a whole layout, copy [`examples/sudoish.jsonc`](examples/sudoish.j
 | `normal` | Normal mode, anywhere |
 | `text` | The cursor is in a conversation, a file or a run's steps |
 | `visual` | Something is selected |
+| `items` | A pane whose things are selected whole |
 | `rail`, `tree` | The sidebar or the file tree has the keyboard |
 | `insert` | You are typing |
 | `any` | Normal mode, and typing |
@@ -144,6 +145,12 @@ A pane whose text carries Pi's own `data-selectable` gets the cursor with nothin
 - Mark its parts (a section, a finding) with `data-vim-part`: `{` and `}` go between them, and the one the cursor is in
   carries `data-vim-here`, for your style and for a command that acts on "this one".
 - A command of yours that focuses something in the text (`tabindex="-1"` will do) takes the cursor there.
+
+- For a pane of things to pick rather than text to read, put `data-vim-items` on their root and `data-vim-item` on each. `j` and
+  `k` then select them whole, `Enter` and `l` open or press one, `h` folds it, and `v` or `V` selects text in it. The selected
+  one has the keyboard and carries `data-vim-here`.
+- Such a root can bring its own keys, with nothing to set up: `data-vim-keys='{"a": ["acme.thing.approve", "Approve"]}'`, each a key
+  to one of your commands' ids and a label for `?`. `v:c` is `c` while text is selected.
 
 The pi-review plugin does all of it.
 

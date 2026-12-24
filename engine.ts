@@ -19,11 +19,13 @@ import {
 	contextsAt,
 	control,
 	controlsIn,
+	currentItem,
 	enterPane,
 	enterTree,
 	field,
 	focusControl,
 	focused,
+	focusItem,
 	focusPane,
 	heldBy,
 	inRail,
@@ -34,6 +36,9 @@ import {
 	isPicked,
 	isTerminal,
 	isTyping,
+	itemAt,
+	itemsIn,
+	itemsRoot,
 	type Mode,
 	markPart,
 	modeAt,
@@ -41,6 +46,8 @@ import {
 	openRequests,
 	overlay,
 	pane,
+	paneKeys,
+	pressOf,
 	railRows,
 	requestAt,
 	scrollerIn,
@@ -50,6 +57,7 @@ import {
 	suggesting,
 	takesEscape,
 	textRegion,
+	togglerOf,
 } from "./page.ts";
 
 export type VimState = {
@@ -143,6 +151,9 @@ export function startVim({ menu, config }: VimHost): () => void {
 	let left: HTMLElement | null = null;
 	/** Whether Space went down on a choice: its release would press that again. */
 	let spaced = false;
+	/** Whether a pane of things picked whole is read by the letter for now, to select in it. */
+	let reading = false;
+	const contextsNow = (at: Element | null) => contextsAt(at, cursor.selecting !== undefined, reading);
 	/** What the keyboard was put on last, for a command to say where it went. */
 	let landed: HTMLElement | undefined;
 	/** Whether a pointer is down: what it is selecting is its own until it is let go. */
@@ -163,13 +174,20 @@ export function startVim({ menu, config }: VimHost): () => void {
 	};
 	/** Among choices their keys come before everything else, the leader of a person's own keys too: Space picks. */
 	const layers = (contexts: readonly When[]): readonly (readonly When[])[] =>
-		contexts[0] === "request" || contexts[0] === "sheet" ? [contexts.slice(0, 1), contexts] : [contexts];
+		contexts[0] === "request" || contexts[0] === "sheet" || contexts[0] === "items"
+			? [contexts.slice(0, 1), contexts]
+			: [contexts];
 	const meaning = (contexts: readonly When[], keys: string) => {
 		const found = layers(contexts).map((each) => matchKeys(config().keymaps, each, keys));
 		return found.find(({ kind }) => kind !== "none") ?? ({ kind: "none" } as const);
 	};
 	const hintsAt = (contexts: readonly When[], keys: string) => {
-		const hints = layers(contexts).flatMap((each) => hintsAfter(config().keymaps, config().groups, each, keys));
+		const root = contexts[0] === "items" && keys === "" ? itemsRoot() : null;
+		const own = (root === null ? [] : paneKeys(root)).filter((each) => !each.keys.startsWith("v:"));
+		const given = own.map(({ keys: key, id, label }): Hint => ({ key, label, action: `pi:${id}` }));
+		const hints = given.concat(
+			layers(contexts).flatMap((each) => hintsAfter(config().keymaps, config().groups, each, keys)),
+		);
 		return hints.filter(({ key }, at) => hints.findIndex((other) => other.key === key) === at);
 	};
 	/** Shows the mode and the cursor as they are now. */
@@ -178,6 +196,20 @@ export function startVim({ menu, config }: VimHost): () => void {
 		const mode = modeAt(at, cursor.selecting !== undefined);
 		setState({ mode });
 		if (pointing) return;
+		const items = itemsRoot();
+		if (items === null || isTyping(at)) reading = false;
+		if (
+			items !== null &&
+			!reading &&
+			cursor.selecting === undefined &&
+			!isTyping(at) &&
+			!inRail(at) &&
+			choices() === null
+		) {
+			cursor.hide();
+			markPart(currentItem(items) ?? null);
+			return;
+		}
 		if ((mode === "normal" || mode === "visual") && !inRail(at) && choices() === null) {
 			cursor.show();
 			markPart(cursor.element());
@@ -201,7 +233,11 @@ export function startVim({ menu, config }: VimHost): () => void {
 			landed = undefined;
 			runCommand(found.command, () => found.handler.run(args), menu());
 			const region = textRegion();
-			if (landed !== undefined && region?.contains(landed) && !isTyping(landed)) cursor.placeAt(landed);
+			if (landed !== undefined && region?.contains(landed) && !isTyping(landed)) {
+				const item = itemsRoot()?.contains(landed) ? itemAt(landed) : null;
+				if (item === null) cursor.placeAt(landed);
+				else focusItem(item);
+			}
 			return true;
 		}
 		return false;
@@ -268,6 +304,43 @@ export function startVim({ menu, config }: VimHost): () => void {
 		} else if (next !== undefined) focusControl(next);
 		return true;
 	};
+	/** To the next thing of the pane; where it is far out of view, what is between is read first. */
+	const stepItem = (by: number): boolean => {
+		const root = itemsRoot();
+		const at = root === null ? undefined : currentItem(root);
+		if (root === null || at === undefined) return false;
+		const all = itemsIn(root);
+		// Coming into the pane, the first press only shows where one is.
+		const from = all.indexOf(at);
+		const next = itemAt(focused()) === null ? at : all[Math.max(0, Math.min(all.length - 1, from + by))];
+		const scroller = scrollerOf(root);
+		if (next === undefined) return false;
+		if (scroller !== null) {
+			const [view, box] = [scroller.getBoundingClientRect(), next.getBoundingClientRect()];
+			const off = by > 0 ? box.top - view.bottom : view.top - box.bottom;
+			if (next === at || off > view.height / 3) {
+				scroller.scrollBy({ top: Math.sign(by) * LINE_PX * 2 });
+				if (itemAt(focused()) !== null) return true;
+			}
+		}
+		focusItem(next);
+		return true;
+	};
+	const onItem = (run: (item: HTMLElement, root: HTMLElement) => void) => (): boolean => {
+		const root = itemsRoot();
+		const item = root === null ? undefined : currentItem(root);
+		if (root === null || item === undefined) return false;
+		run(item, root);
+		return true;
+	};
+	const readItem = (kind: "chars" | "lines") =>
+		onItem((item) => {
+			reading = true;
+			// Its code or its words, not the head that names it.
+			const inside = [...item.querySelectorAll<HTMLElement>("pre")].find((each) => itemAt(each) === item);
+			cursor.placeAt(inside ?? item);
+			cursor.select(kind);
+		});
 	const toControl = (find: (all: readonly HTMLElement[]) => HTMLElement | undefined): boolean => {
 		const found = find(controlsNow().all);
 		if (found !== undefined) focusControl(found);
@@ -435,6 +508,41 @@ export function startVim({ menu, config }: VimHost): () => void {
 		},
 		"list.first": () => arrow("Home"),
 		"list.last": () => arrow("End"),
+		"item.next": (n) => stepItem(n),
+		"item.previous": (n) => stepItem(-n),
+		"item.first": onItem((_, root) => {
+			const first = itemsIn(root)[0];
+			if (first !== undefined) focusItem(first);
+		}),
+		"item.last": onItem((_, root) => {
+			const last = itemsIn(root).at(-1);
+			if (last !== undefined) focusItem(last);
+		}),
+		"item.open": onItem((item) => {
+			const target = pressOf(item);
+			if (target === undefined) return;
+			press(target);
+			if (target === togglerOf(item)) focusItem(item);
+		}),
+		"item.in": onItem((item) => {
+			const toggler = togglerOf(item);
+			if (toggler?.getAttribute("aria-expanded") === "false") {
+				press(toggler);
+				focusItem(item);
+			} else stepItem(1);
+		}),
+		"item.out": onItem((item) => {
+			const toggler = togglerOf(item);
+			if (toggler?.getAttribute("aria-expanded") === "true") {
+				press(toggler);
+				focusItem(item);
+				return;
+			}
+			const around = itemAt(item.parentElement);
+			if (around !== null) focusItem(around);
+		}),
+		"item.select": readItem("chars"),
+		"item.lines": readItem("lines"),
 		"control.next": (n) => stepControl(n),
 		"control.previous": (n) => stepControl(-n),
 		"control.left": () => stepBeside("left"),
@@ -528,10 +636,14 @@ export function startVim({ menu, config }: VimHost): () => void {
 		"visual.chars": did(() => cursor.select("chars")),
 		"visual.lines": did(() => cursor.select("lines")),
 		"visual.swap": did(() => cursor.swap()),
-		"visual.cancel": did(() => cursor.cancel()),
+		"visual.cancel": did(() => {
+			cursor.cancel();
+			reading = false;
+		}),
 		"visual.copy": () => {
 			const copied = cursor.copy();
 			cursor.cancel();
+			reading = false;
 			showNote(copied ? "Copied" : "Couldn't copy");
 			return true;
 		},
@@ -543,9 +655,7 @@ export function startVim({ menu, config }: VimHost): () => void {
 			setState({ links });
 			return links.length > 0;
 		},
-		"help.show": did(() =>
-			setState({ hints: hintsAt(contextsAt(focused(), cursor.selecting !== undefined), ""), help: true }),
-		),
+		"help.show": did(() => setState({ hints: hintsAt(contextsNow(focused()), ""), help: true })),
 	};
 
 	const run = (action: Action, label: string, n: number) => {
@@ -553,7 +663,13 @@ export function startVim({ menu, config }: VimHost): () => void {
 		const done = isOwn(action) ? own[action](n) : pi(...parts.map((part) => part.slice("pi:".length)));
 		if (!done) showNote(`Not here: ${label === "" ? action : label}`);
 		// Moving in the text takes the keyboard back from a button pressed before, or Enter would press that again.
-		if (/^(cursor|visual)\./.test(action) && action !== "cursor.press" && choices() === null && isControl(focused()))
+		if (
+			/^(cursor|visual)\./.test(action) &&
+			itemsRoot() === null &&
+			action !== "cursor.press" &&
+			choices() === null &&
+			isControl(focused())
+		)
 			focusPane();
 		sync();
 	};
@@ -614,7 +730,7 @@ export function startVim({ menu, config }: VimHost): () => void {
 		}
 		if (state.links.length > 0) return readLink(event, token);
 		const at = focused();
-		const contexts = contextsAt(at, cursor.selecting !== undefined);
+		const contexts = contextsNow(at);
 		const typing = isTyping(at) && !isTerminal(at);
 		const writing = contexts[0] === "insert" || contexts[0] === "field";
 		if (typing && writing && typed === "" && escapes(event, token)) return;
@@ -641,6 +757,23 @@ export function startVim({ menu, config }: VimHost): () => void {
 		if (token === "Enter" && typed === "" && isControl(at) && !isPicked(at)) {
 			later(sync, SENT_MS);
 			return;
+		}
+		const items = typed === "" && !typing && choices() === null && !inRail(at) ? itemsRoot() : null;
+		if (items !== null && (contexts[0] === "items" || contexts[0] === "visual")) {
+			const keys = contexts[0] === "visual" ? `v:${token}` : token;
+			const own = paneKeys(items).find((each) => each.keys === keys);
+			if (own !== undefined) {
+				take(event);
+				if (event.repeat) return;
+				endRun();
+				if (!pi(own.id)) showNote(`Not here: ${own.label}`);
+				if (contexts[0] === "visual") {
+					cursor.cancel();
+					reading = false;
+				}
+				sync();
+				return;
+			}
 		}
 		// A held key adds nothing to a run: Space held is not Space twice.
 		if (event.repeat && typed !== "") return take(event);

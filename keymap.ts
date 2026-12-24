@@ -21,6 +21,8 @@ export type When =
 	| "field"
 	/** Typing: the composer, an editor, any field. */
 	| "insert"
+	/** A pane whose things are picked whole, not read by the letter (README.md, "For other plugins"). */
+	| "items"
 	/** The sidebar has the keyboard. */
 	| "rail"
 	/** The file tree has the keyboard. */
@@ -55,6 +57,15 @@ export const ACTIONS = {
 	"control.pick": "Pick it",
 	"control.press": "Press it, or send what is picked",
 	"control.write": "Write in the field",
+	"item.next": "Next thing",
+	"item.previous": "Previous thing",
+	"item.first": "First thing",
+	"item.last": "Last thing",
+	"item.open": "Open it, or press it",
+	"item.in": "Open it",
+	"item.out": "Fold it, or go to what it is in",
+	"item.select": "Select characters in it",
+	"item.lines": "Select lines in it",
 	"request.focus": "Answer what the agent asks",
 	"pane.left": "Pane to the left",
 	"pane.down": "Pane below",
@@ -175,6 +186,17 @@ export const DEFAULTS: Keymap = {
 		["C-j", "pane.down", "Pane below"],
 		["C-k", "pane.up", "Pane above"],
 		["C-l", "pane.right", "Pane to the right"],
+	],
+	items: [
+		["j", "item.next", "Next"],
+		["k", "item.previous", "Previous"],
+		["l", "item.in", "Open"],
+		["h", "item.out", "Fold, or up to what it is in"],
+		["Enter", "item.open", "Open, or press"],
+		["g g", "item.first", "First"],
+		["G", "item.last", "Last"],
+		["v", "item.select", "Select characters"],
+		["V", "item.lines", "Select lines"],
 	],
 	rail: [
 		["j", "rail.down", "Next row"],

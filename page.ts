@@ -101,7 +101,7 @@ export function modeAt(element: Element | null, selecting: boolean): Mode {
 }
 
 /** The contexts in force for a press at `element`, the most specific first. */
-export function contextsAt(element: Element | null, selecting: boolean): readonly When[] {
+export function contextsAt(element: Element | null, selecting: boolean, reading = false): readonly When[] {
 	if (isTerminal(element)) return ["terminal"];
 	if (element?.closest(AT.recorder) != null) return [];
 	const open = overlay();
@@ -115,6 +115,7 @@ export function contextsAt(element: Element | null, selecting: boolean): readonl
 	if (requestAt(element) !== null) return ["request", "normal", "any"];
 	if (inRail(element)) return ["rail", "normal", "any"];
 	if (element?.closest(AT.tree) != null) return ["tree", "normal", "any"];
+	if (itemsRoot() !== null && !selecting && !reading) return ["items", "normal", "any"];
 	if (textRegion() === null) return ["normal", "any"];
 	return selecting ? ["visual", "text", "normal", "any"] : ["text", "normal", "any"];
 }
@@ -150,6 +151,12 @@ const scrolls = (element: HTMLElement): boolean =>
 /** Takes the keyboard out of a field and gives it to the pane, whose commands then answer. */
 export function focusPane(): void {
 	const at = focused();
+	const items = itemsRoot();
+	const thing = items === null ? undefined : currentItem(items);
+	if (thing !== undefined) {
+		focusItem(thing);
+		return;
+	}
 	const region = textRegion();
 	const root = pane();
 	const item = [...(root?.querySelectorAll<HTMLElement>(AT.treeItem) ?? [])].find((each) => each.tabIndex >= 0);
@@ -296,4 +303,62 @@ export function markPart(element: Element | null): void {
 	const part = element?.closest(PART) ?? null;
 	for (const each of document.querySelectorAll(`[${HERE}]`)) if (each !== part) each.removeAttribute(HERE);
 	part?.toggleAttribute(HERE, true);
+}
+
+// A pane of things picked whole (`data-vim-items` on their root, `data-vim-item` on each).
+
+const ITEMS = "[data-vim-items]";
+const ITEM = "[data-vim-item]";
+/** The thing the keyboard was on last in each pane, for the way back. */
+const lastItem = new WeakMap<Element, HTMLElement>();
+
+export function itemsRoot(): HTMLElement | null {
+	const found = pane()?.querySelector<HTMLElement>(ITEMS) ?? null;
+	return shown(found) ? found : null;
+}
+export const itemsIn = (root: HTMLElement): readonly HTMLElement[] =>
+	[...root.querySelectorAll<HTMLElement>(ITEM)].filter((each) => shown(each) && each.closest(AT.unusable) === null);
+export const itemAt = (element: Element | null): HTMLElement | null => element?.closest<HTMLElement>(ITEM) ?? null;
+
+/** The thing to be on in `root`: the one with the keyboard, the last one, the first in view. */
+export function currentItem(root: HTMLElement): HTMLElement | undefined {
+	const at = itemAt(focused());
+	if (at !== null && root.contains(at)) return at;
+	const last = lastItem.get(root);
+	if (last?.isConnected && shown(last)) return last;
+	const top = scrollerOf(root)?.getBoundingClientRect().top ?? 0;
+	return itemsIn(root).find((each) => each.getBoundingClientRect().bottom > top);
+}
+
+export function focusItem(item: HTMLElement): void {
+	const root = item.closest(ITEMS);
+	if (root !== null) lastItem.set(root, item);
+	if (!item.hasAttribute("tabindex") && item.tabIndex < 0) item.tabIndex = -1;
+	item.focus({ preventScroll: true });
+	item.scrollIntoView({ block: "nearest" });
+}
+
+/** What opens and folds `item`: its own, not one of a thing inside it. */
+export const togglerOf = (item: HTMLElement): HTMLElement | undefined =>
+	[item, ...item.querySelectorAll<HTMLElement>("[aria-expanded]")].find(
+		(each) => each.hasAttribute("aria-expanded") && itemAt(each) === item,
+	);
+
+/** What Enter does on `item`: opens it, presses it, or follows its link. */
+export const pressOf = (item: HTMLElement): HTMLElement | undefined =>
+	togglerOf(item) ??
+	[item, ...item.querySelectorAll<HTMLElement>(AT.pressable)].find(
+		(each) => each.matches(AT.pressable) && itemAt(each) === item,
+	);
+
+/** The keys the pane itself gives its commands (`data-vim-keys`, JSON: a key or `v:` and one, to `[command, label]`). */
+export function paneKeys(
+	root: HTMLElement,
+): readonly { readonly keys: string; readonly id: string; readonly label: string }[] {
+	try {
+		const given = JSON.parse(root.dataset.vimKeys ?? "{}") as Record<string, [string, string]>;
+		return Object.entries(given).map(([keys, [id, label]]) => ({ keys, id, label }));
+	} catch {
+		return [];
+	}
 }
