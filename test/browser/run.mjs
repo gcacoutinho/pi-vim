@@ -255,6 +255,19 @@ async function run(engine, pc) {
 		await press("Control+n");
 		await page.waitForTimeout(500);
 	}
+	// Pi's own two-step keys: the second is Pi's, though it is a motion here.
+	await press("Escape", "g", "g");
+	const { text: stood } = await look(page);
+	await press(`${mod}+;`);
+	await page.locator("[data-key-pending]").waitFor({ state: "attached" });
+	await press("w");
+	await page.waitForTimeout(200);
+	await check("the second of two keys is Pi's", ({ text }) => text === stood);
+	checks++;
+	if ((await page.locator("[data-key-pending]").count()) !== 0) {
+		failures++;
+		console.log(`  ✖ ${name}: Pi gets the second of its two keys`);
+	}
 	save({ enabled: true, map: { normal: { H: "session.previos", gg: "cursor.top", Q: "pi:pi.layout.clsoe" } } });
 	await check(
 		"mistakes said, with a way out",

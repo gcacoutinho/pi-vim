@@ -40,6 +40,7 @@ import {
 	itemAt,
 	itemsIn,
 	itemsRoot,
+	keyPending,
 	type Mode,
 	markPart,
 	modeAt,
@@ -717,6 +718,10 @@ export function startVim({ menu, config }: VimHost): () => void {
 	const pressed = (event: KeyboardEvent) => {
 		if (event.isComposing || event.keyCode === 229 || !event.isTrusted) return;
 		pointing = false;
+		if (keyPending()) {
+			endRun();
+			return;
+		}
 		const read = tokenOf(event);
 		// Pi's command menu, the way out of anything, is Ctrl+K off a Mac; in a terminal it is the shell's.
 		const menuKey = read === "C-k" && !appleDevice() && !isTerminal(focused());
